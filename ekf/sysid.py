@@ -51,11 +51,27 @@ def fit_velocity(before, actions, after, dones):
     print("vy: gravity, main_up, left, right =", np.round(coef_vy, 4))
     print("vx: main_side, left, right       =", np.round(coef_vx, 4))
     return coef_vx, coef_vy
+
+# off center: push leads lander to spin
+def fit_spin(before, actions, after, dones):
+    ok = (before[:, 6] == 0) & (before[:, 7] == 0) & (after[:, 6] == 0) & (after[:, 7] == 0) & ~dones
+    b, a, n = before[ok], actions[ok], after[ok]
     
+    left = (a == 1).astype(float)
+    main = (a == 2).astype(float)
+    right = (a == 3).astype(float)
     
+    # change in angular vel
+    dspin = n[:, 5] - b[:, 5] 
+    
+    X_spin = np.column_stack([left, main, right])
+    coef_spin, *_ = np.linalg.lstsq(X_spin, dspin, rcond = None)
+    
+    print("spin: left, main, right = ", np.round(coef_spin, 4))
+    return coef_spin
     
 if __name__ == "__main__":
     before, actions, after, dones = collect()
+    np.savez("data/sysid_rollouts.npz", before=before, actions=actions, after=after, dones=dones)
     fit_velocity(before, actions, after, dones)
-    np.savez("data/sysid_rollouts.npz", before=before, actions=actions, after=after, dones = dones)
-    print("saved", before.shape, actions.shape, after.shape) 
+    fit_spin(before, actions, after, dones)
