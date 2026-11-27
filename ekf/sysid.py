@@ -69,9 +69,32 @@ def fit_spin(before, actions, after, dones):
     
     print("spin: left, main, right = ", np.round(coef_spin, 4))
     return coef_spin
+
+# how much x change per step per unit of vx, and how much y change per step per unit of vy 
+def fit_position(before, actions, after, dones):
     
+    ok = (before[:,6] == 0) & (before[:, 7] == 0) & (after[:, 6] == 0) & (after[:, 7] == 0) & ~dones
+    b, n = before[ok], after[ok]
+    
+    dx = n[:, 0] - b[:, 0] # change in x
+    dy = n[:, 1] - b[:, 1] # change in y 
+    dangle = n[:, 4] - b[:, 4] # change in angle 
+    
+    # change in velocity 
+    
+    k_x, *_     = np.linalg.lstsq(np.column_stack([n[:, 2]]), dx, rcond=None)
+    k_y, *_     = np.linalg.lstsq(np.column_stack([n[:, 3]]), dy, rcond=None)      # vy
+    k_angle, *_ = np.linalg.lstsq(np.column_stack([n[:, 5]]), dangle, rcond=None)  # angular velocity
+
+    print("position: k_x, k_y, k_angle =", np.round([k_x[0], k_y[0], k_angle[0]], 5))
+    return k_x[0], k_y[0], k_angle[0]    
+    
+        
 if __name__ == "__main__":
     before, actions, after, dones = collect()
     np.savez("data/sysid_rollouts.npz", before=before, actions=actions, after=after, dones=dones)
     fit_velocity(before, actions, after, dones)
     fit_spin(before, actions, after, dones)
+    fit_position(before, actions, after, dones)
+    
+    
