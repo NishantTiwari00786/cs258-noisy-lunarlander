@@ -1,7 +1,9 @@
 """N2 (Nishant): true state """
+# ok = states where only gravity and engine affects the lander
 
 import numpy as np 
 import gymnasium as gym 
+import json
 
 def collect (num_steps = 20000, seed = 0):
     env = gym.make("LunarLander-v3")
@@ -88,13 +90,64 @@ def fit_position(before, actions, after, dones):
 
     print("position: k_x, k_y, k_angle =", np.round([k_x[0], k_y[0], k_angle[0]], 5))
     return k_x[0], k_y[0], k_angle[0]    
+
+def check_model(before, actions, after, dones, coef_vx, coef_vy, coef_spin, k):
     
+    ok = (before[:, 6] == 0) & (before[:, 7] == 0) & (after[:, 6] == 0) & (after[:, 7] == 0) & ~dones
+    b, a, n = before[ok], actions[ok], after[ok]
+    
+    main = (a == 2).astype(float)
+    left = (a == 1).astype(float)
+    right = (a == 3).astype(float)
+    
+    angle = b[:, 4]
+    
+    # velocity 
+    vx = b[:, 2] + coef_vx[0] * np.sin(angle) * main + coef_vx[1] * left + coef_vx[2] * right 
+    vy   = b[:, 3] + coef_vy[0] + coef_vy[1] * np.cos(angle) * main + coef_vy[2] * left + coef_vy[3] * right
+    spin = b[:, 5] + coef_spin[0] * left + coef_spin[1] * main + coef_spin[2] * right
+    
+    # position using new vel
+    x = b[:, 0] + k[0] * vx 
+    y = b[:, 1] + k[1] * vy
+    angle_next = b[:, 4] + k[2] * spin 
+    
+    pred = np.column_stack([x, y, vx, vy, angle_next, spin])
+    true = n[:, :6]
+    err = pred - true 
+    
+    names = ["x", "y", "vx", "vy", "angle", "spin"]
+    print("\ntypical prediction error per value: ")
+    for i, name in enumerate(names):
+        print(f"  {name:6s} error={err[:, i].std():.5f}   typical change per step={(true[:, i] - b[:, i]).std():.5f}")
+    print("\nleftover randomness per action (velocity errors):")
+    for act, name in enumerate(["nothing", "left", "main", "right"]):
+        r = a == act
+        print(f"  {name:8s} vx={err[r, 2].std():.4f}  vy={err[r, 3].std():.4f}  spin={err[r, 5].std():.4f}")
+    noise = {}
+    for act, name in enumerate(["nothing", "left", "main", "right"]):
+        r = a == act
+        noise[name] = [float(err[r, 2].std()), float(err[r, 3].std()), float(err[r, 5].std())]   # vx, vy, spin
+    return noise
+
+def save_params(coef_vx, coef_vy, coef_spin, k, noise, path="ekf/physics_params.json"):
+    params = {
+        "vx": {"main_side": float(coef_vx[0]), "left": float(coef_vx[1]), "right": float(coef_vx[2])},
+        "vy": {"gravity": float(coef_vy[0]), "main_up": float(coef_vy[1]), "left": float(coef_vy[2]), "right": float(coef_vy[3])},
+        "spin": {"left": float(coef_spin[0]), "main": float(coef_spin[1]), "right": float(coef_spin[2])},
+        "k": {"x": float(k[0]), "y": float(k[1]), "angle": float(k[2])},
+        "process_noise_std": noise,   # per action: [vx, vy, spin]
+    }
+    with open(path, "w") as f:
+        json.dump(params, f, indent=2)
+    print("saved", path)
         
 if __name__ == "__main__":
     before, actions, after, dones = collect()
     np.savez("data/sysid_rollouts.npz", before=before, actions=actions, after=after, dones=dones)
-    fit_velocity(before, actions, after, dones)
-    fit_spin(before, actions, after, dones)
-    fit_position(before, actions, after, dones)
-    
-    
+    coef_vx, coef_vy = fit_velocity(before, actions, after, dones)
+    coef_spin = fit_spin(before, actions, after, dones)
+    k = fit_position(before, actions, after, dones)
+    check_model(before, actions, after, dones, coef_vx, coef_vy, coef_spin, k)
+    noise = check_model(before, actions, after, dones, coef_vx, coef_vy, coef_spin, k)
+    save_params(coef_vx, coef_vy, coef_spin, k, noise)
