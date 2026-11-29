@@ -66,3 +66,21 @@ class EKF:
 
         self.s = self.s + K @ y                           # correct the estimate
         self.P = (np.eye(6) - K @ H) @ self.P             # uncertainty shrinks
+        
+    def ground_update(self, left_leg, right_leg, std=0.1):
+        # zero-velocity update: a leg on the ground means no vertical motion; both legs means no spin
+        idx = []
+        if left_leg or right_leg:
+            idx.append(3)          # state index of vy
+        if left_leg and right_leg:
+            idx.append(5)          # state index of spin
+        if not idx:
+            return                   # in the air: nothing to do
+        H = np.zeros((len(idx), 6))
+        for r, i in enumerate(idx):
+            H[r, i] = 1              # pick those values out of the state
+        y = np.zeros(len(idx)) - H @ self.s                  # "measured" 0 minus predicted
+        S = H @ self.P @ H.T + np.eye(len(idx)) * std**2     # std: how firmly we believe "it's 0"
+        K = self.P @ H.T @ np.linalg.inv(S)
+        self.s = self.s + K @ y
+        self.P = (np.eye(6) - K @ H) @ self.P
