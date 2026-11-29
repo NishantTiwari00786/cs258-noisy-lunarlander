@@ -3,11 +3,12 @@ import json
 import numpy as np 
 
 class EKF:
-    def __init__(self, sigma_x, sigma_y, sigma_angle, params_path = "ekf/physics_params.json", q_floor = 1e-3):
+    def __init__(self, sigma_x, sigma_y, sigma_angle, params_path = "ekf/physics_params.json", q_floor = 1e-3, contact_std = (0.3, 0.3, 1.0)):
         with open(params_path) as f:
             self.p = json.load(f) # from N2
         self.R = np.diag([sigma_x**2, sigma_y**2, sigma_angle**2]) # sensor noise
         self.q_floor = q_floor
+        self.contact_std = np.array(contact_std)
         self.s = np.zeros(6) # best guess
         self.P = np.eye(6) # uncertainty table 
         
@@ -16,7 +17,7 @@ class EKF:
         self.s = np.array([obs[0], obs[1], 0.0, 0.0, obs[2], 0.0])  # velocity is unknown so it is set to 0
         self.P = np.diag([self.R[0,0], self.R[1,1], 1.0, 1.0, self.R[2,2], 1.0])
         
-    def predict(self, action):
+    def predict(self, action, contact = False):
         
         p = self.p
         x, y, vx, vy, th, w = self.s 
@@ -48,8 +49,9 @@ class EKF:
         G = np.array([[kx, 0, 0], [0, ky, 0], [1, 0, 0], [0, 1, 0], [0, 0, ka], [0, 0, 1]])
         Q = G @ np.diag(sig**2) @ G.T
         
-        # growing the uncertainty
-        self.P = F @ self.P @ F.T + Q
+        if contact:
+            Q = Q + G @ np.diag(self.contact_std**2) @ G.T
+        self.P = F @ self.P @ F.T + Q 
         
     def update(self, obs):
         z = np.array([obs[0], obs[1], obs[2]])            # measured x, y, angle 
