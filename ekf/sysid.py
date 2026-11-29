@@ -148,6 +148,5 @@ if __name__ == "__main__":
     coef_vx, coef_vy = fit_velocity(before, actions, after, dones)
     coef_spin = fit_spin(before, actions, after, dones)
     k = fit_position(before, actions, after, dones)
-    check_model(before, actions, after, dones, coef_vx, coef_vy, coef_spin, k)
     noise = check_model(before, actions, after, dones, coef_vx, coef_vy, coef_spin, k)
     save_params(coef_vx, coef_vy, coef_spin, k, noise)
