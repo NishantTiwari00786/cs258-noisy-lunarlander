@@ -50,3 +50,17 @@ class EKF:
         
         # growing the uncertainty
         self.P = F @ self.P @ F.T + Q
+        
+    def update(self, obs):
+        z = np.array([obs[0], obs[1], obs[2]])            # measured x, y, angle 
+        H = np.zeros((3, 6))
+        H[0, 0] = 1; H[1, 1] = 1; H[2, 4] = 1             # pick x, y, angle from the state
+
+        y = z - H @ self.s                                # surprise: measured minus predicted
+        y[2] = (y[2] + np.pi) % (2 * np.pi) - np.pi       # wrap angle difference into [-pi, pi]
+
+        S = H @ self.P @ H.T + self.R                     # how uncertain the surprise is
+        K = self.P @ H.T @ np.linalg.inv(S)               # Kalman gain
+
+        self.s = self.s + K @ y                           # correct the estimate
+        self.P = (np.eye(6) - K @ H) @ self.P             # uncertainty shrinks
