@@ -11,9 +11,11 @@ import torch
 import torch.nn as nn
 import torch.optim as optim
 import tyro
+import config
 from torch.distributions.categorical import Categorical
 from torch.utils.tensorboard import SummaryWriter
-
+from envs.noisy_wrapper import NoisySensorWrapper
+from envs.ekf_wrapper import EKFWrapper
 
 @dataclass
 class Args:
@@ -35,9 +37,13 @@ class Args:
     """whether to capture videos of the agent performances (check out `videos` folder)"""
 
     # Algorithm specific arguments
-    env_id: str = "CartPole-v1"
+    env_id: str = "LunarLander-v3"
     """the id of the environment"""
-    total_timesteps: int = 500000
+    obs_mode: str = "ekf"
+    """what the agent sees: true | noisy | ekf"""
+    noise: str = "med"
+    """noise level from config.NOISE: none | low | med | high"""
+    total_timesteps: int = 1000000
     """total timesteps of the experiments"""
     learning_rate: float = 2.5e-4
     """the learning rate of the optimizer"""
@@ -79,13 +85,18 @@ class Args:
     """the number of iterations (computed in runtime)"""
 
 
-def make_env(env_id, idx, capture_video, run_name):
+def make_env(env_id, idx, capture_video, run_name, obs_mode, noise):
     def thunk():
         if capture_video and idx == 0:
             env = gym.make(env_id, render_mode="rgb_array")
             env = gym.wrappers.RecordVideo(env, f"videos/{run_name}")
         else:
             env = gym.make(env_id)
+        if obs_mode in ("noisy", "ekf"):
+            sx, sy, sa = config.NOISE[noise]
+            env = NoisySensorWrapper(env, sx, sy, sa)
+            if obs_mode == "ekf":
+                env = EKFWrapper(env, sx, sy, sa)
         env = gym.wrappers.RecordEpisodeStatistics(env)
         return env
 
@@ -132,7 +143,7 @@ if __name__ == "__main__":
     args.batch_size = int(args.num_envs * args.num_steps)
     args.minibatch_size = int(args.batch_size // args.num_minibatches)
     args.num_iterations = args.total_timesteps // args.batch_size
-    run_name = f"{args.env_id}__{args.exp_name}__{args.seed}__{int(time.time())}"
+    run_name = f"{args.env_id}__{args.exp_name}__{args.obs_mode}__{args.noise}__{args.seed}__{int(time.time())}"
     if args.track:
         import wandb
 
@@ -161,7 +172,7 @@ if __name__ == "__main__":
 
     # env setup
     envs = gym.vector.SyncVectorEnv(
-        [make_env(args.env_id, i, args.capture_video, run_name) for i in range(args.num_envs)],
+        [make_env(args.env_id, i, args.capture_video, run_name, args.obs_mode, args.noise) for i in range(args.num_envs)],
         autoreset_mode=gym.vector.AutoresetMode.SAME_STEP,
     )
     assert isinstance(envs.single_action_space, gym.spaces.Discrete), "only discrete action space is supported"
@@ -310,5 +321,7 @@ if __name__ == "__main__":
         print("SPS:", int(global_step / (time.time() - start_time)))
         writer.add_scalar("charts/SPS", int(global_step / (time.time() - start_time)), global_step)
 
+    torch.save(agent.state_dict(), f"runs/{run_name}/agent.pt")
+    print("saved", f"runs/{run_name}/agent.pt")
     envs.close()
     writer.close()
