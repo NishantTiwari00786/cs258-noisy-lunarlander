@@ -3,7 +3,7 @@ import json
 import numpy as np 
 
 class EKF:
-    def __init__(self, sigma_x, sigma_y, sigma_angle, params_path = "ekf/physics_params.json", q_floor = 1e-3, contact_std = (0.3, 0.3, 1.0)):
+    def __init__(self, sigma_x, sigma_y, sigma_angle, params_path = "ekf/physics_params.json", q_floor = 1e-3, contact_std = (0.3, 0.3, 1.0), nis_max = 11.3):
         with open(params_path) as f:
             self.p = json.load(f) # from N2
         self.R = np.diag([sigma_x**2, sigma_y**2, sigma_angle**2]) # sensor noise
@@ -11,6 +11,7 @@ class EKF:
         self.contact_std = np.array(contact_std)
         self.s = np.zeros(6) # best guess
         self.P = np.eye(6) # uncertainty table 
+        self.nis_max = nis_max
         
     def reset(self, obs):
         # obs is the wrapper 5 values: noisy x, noisy y, noisy angle, left leg, right leg 
@@ -54,7 +55,7 @@ class EKF:
         self.P = F @ self.P @ F.T + Q 
         
     def update(self, obs):
-        z = np.array([obs[0], obs[1], obs[2]])            # measured x, y, angle 
+        z = np.array([obs[0], obs[1], obs[2]])            # measured x, y, angle
         H = np.zeros((3, 6))
         H[0, 0] = 1; H[1, 1] = 1; H[2, 4] = 1             # pick x, y, angle from the state
 
@@ -62,6 +63,14 @@ class EKF:
         y[2] = (y[2] + np.pi) % (2 * np.pi) - np.pi       # wrap angle difference into [-pi, pi]
 
         S = H @ self.P @ H.T + self.R                     # how uncertain the surprise is
+
+        # NEW: consistency check (NIS). If the surprise is far bigger than expected,
+        # the filter is overconfident, so inflate P to trust the sensor again.
+        nis = y @ np.linalg.inv(S) @ y
+        if nis > self.nis_max:
+            self.P = self.P * (nis / self.nis_max)
+            S = H @ self.P @ H.T + self.R                 # recompute with the inflated P
+
         K = self.P @ H.T @ np.linalg.inv(S)               # Kalman gain
 
         self.s = self.s + K @ y                           # correct the estimate
