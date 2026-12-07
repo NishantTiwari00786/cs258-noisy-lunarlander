@@ -321,7 +321,12 @@ if __name__ == "__main__":
         print("SPS:", int(global_step / (time.time() - start_time)))
         writer.add_scalar("charts/SPS", int(global_step / (time.time() - start_time)), global_step)
 
+    # save: training copy in runs/, shared name in models/ for evaluation
+    agent_name = {"true": "A", "noisy": "B", "ekf": "C"}[args.obs_mode]
+    noise_name = "none" if args.obs_mode == "true" else args.noise
+    os.makedirs("models", exist_ok=True)
     torch.save(agent.state_dict(), f"runs/{run_name}/agent.pt")
-    print("saved", f"runs/{run_name}/agent.pt")
+    torch.save(agent.state_dict(), f"models/{agent_name}_{noise_name}_{args.seed}.pt")
+    print("saved", f"models/{agent_name}_{noise_name}_{args.seed}.pt")
     envs.close()
     writer.close()
