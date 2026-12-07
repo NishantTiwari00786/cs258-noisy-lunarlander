@@ -75,6 +75,12 @@ class Args:
     """the maximum norm for the gradient clipping"""
     target_kl: float = None
     """the target KL divergence threshold"""
+    eval_every: int = 25
+    """run the validation check every this many iterations"""
+    val_seed0: int = 2000
+    """first validation seed (validation uses seeds val_seed0 .. val_seed0+val_episodes-1, never the 1000-1099 test seeds)"""
+    val_episodes: int = 20
+    """number of validation episodes per check"""
 
     # to be filled in runtime
     batch_size: int = 0
@@ -101,6 +107,21 @@ def make_env(env_id, idx, capture_video, run_name, obs_mode, noise):
         return env
 
     return thunk
+
+
+def validate(agent, env, seed0, episodes, device):
+    """Greedy (argmax) mean return on the validation seeds."""
+    total = 0.0
+    for ep in range(episodes):
+        obs, _ = env.reset(seed=seed0 + ep)
+        done = False
+        while not done:
+            with torch.no_grad():
+                action = int(agent.actor(torch.tensor(obs, dtype=torch.float32, device=device)).argmax())
+            obs, r, term, trunc, _ = env.step(action)
+            total += r
+            done = term or trunc
+    return total / episodes
 
 
 def layer_init(layer, std=np.sqrt(2), bias_const=0.0):
@@ -179,6 +200,14 @@ if __name__ == "__main__":
 
     agent = Agent(envs).to(device)
     optimizer = optim.Adam(agent.parameters(), lr=args.learning_rate, eps=1e-5)
+
+    # submitted model = best greedy checkpoint on the validation seeds (shared rule for A, B, C, D)
+    agent_name = {"true": "A", "noisy": "B", "ekf": "C"}[args.obs_mode]
+    noise_name = "none" if args.obs_mode == "true" else args.noise
+    os.makedirs("models", exist_ok=True)
+    best_path = f"models/{agent_name}_{noise_name}_{args.seed}.pt"
+    val_env = make_env(args.env_id, 0, False, run_name, args.obs_mode, args.noise)()
+    best_val = -float("inf")
 
     # ALGO Logic: Storage setup
     obs = torch.zeros((args.num_steps, args.num_envs) + envs.single_observation_space.shape).to(device)
@@ -321,12 +350,17 @@ if __name__ == "__main__":
         print("SPS:", int(global_step / (time.time() - start_time)))
         writer.add_scalar("charts/SPS", int(global_step / (time.time() - start_time)), global_step)
 
-    # save: training copy in runs/, shared name in models/ for evaluation
-    agent_name = {"true": "A", "noisy": "B", "ekf": "C"}[args.obs_mode]
-    noise_name = "none" if args.obs_mode == "true" else args.noise
-    os.makedirs("models", exist_ok=True)
+        if iteration % args.eval_every == 0 or iteration == args.num_iterations:
+            val = validate(agent, val_env, args.val_seed0, args.val_episodes, device)
+            writer.add_scalar("charts/val_return", val, global_step)
+            if val > best_val:
+                best_val = val
+                torch.save(agent.state_dict(), best_path)
+                print(f"global_step={global_step}, new best val_return={val:.1f}, saved {best_path}")
+
+    # final weights kept as a training artifact; the submitted model is the best checkpoint above
     torch.save(agent.state_dict(), f"runs/{run_name}/agent.pt")
-    torch.save(agent.state_dict(), f"models/{agent_name}_{noise_name}_{args.seed}.pt")
-    print("saved", f"models/{agent_name}_{noise_name}_{args.seed}.pt")
+    print(f"saved final weights runs/{run_name}/agent.pt; best val_return={best_val:.1f} in {best_path}")
+    val_env.close()
     envs.close()
     writer.close()
