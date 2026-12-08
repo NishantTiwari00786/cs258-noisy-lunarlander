@@ -81,6 +81,8 @@ class Args:
     """first validation seed (validation uses seeds val_seed0 .. val_seed0+val_episodes-1, never the 1000-1099 test seeds)"""
     val_episodes: int = 20
     """number of validation episodes per check"""
+    init_checkpoint: str = ""
+    """optional weights to load before training"""
 
     # to be filled in runtime
     batch_size: int = 0
@@ -208,6 +210,12 @@ if __name__ == "__main__":
     best_path = f"models/{agent_name}_{noise_name}_{args.seed}.pt"
     val_env = make_env(args.env_id, 0, False, run_name, args.obs_mode, args.noise)()
     best_val = -float("inf")
+    if args.init_checkpoint:
+        agent.load_state_dict(torch.load(args.init_checkpoint, map_location=device, weights_only=True))
+        print(f"loaded {args.init_checkpoint}")
+        best_val = validate(agent, val_env, args.val_seed0, args.val_episodes, device)
+        torch.save(agent.state_dict(), best_path)
+        print(f"initial val_return={best_val:.1f}, saved {best_path}")
 
     # ALGO Logic: Storage setup
     obs = torch.zeros((args.num_steps, args.num_envs) + envs.single_observation_space.shape).to(device)
