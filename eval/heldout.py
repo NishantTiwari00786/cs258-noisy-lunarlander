@@ -17,7 +17,10 @@ import torch
 import config
 from agents.ppo import Agent, make_env
 
-MODE = {"A": "true", "B": "noisy", "C": "ekf", "C-asym": "ekf"}
+MODE = {
+    "A": "true", "B": "noisy", "C": "ekf",
+    "A-asym": "true", "B-asym": "noisy", "C-asym": "ekf",
+}
 
 
 def parse(path):
@@ -33,8 +36,12 @@ def evaluate(path, episodes=100, seed0=1000):
 
     spaces = types.SimpleNamespace(single_observation_space=env.observation_space,
                                    single_action_space=env.action_space)
-    agent = Agent(spaces)
-    agent.load_state_dict(torch.load(path, map_location="cpu"))
+    if agent_name.endswith("-asym"):
+        from agents.ppo_asym import AsymAgent
+        agent = AsymAgent(int(np.prod(env.observation_space.shape)), 8, env.action_space.n)
+    else:
+        agent = Agent(spaces)
+    agent.load_state_dict(torch.load(path, map_location="cpu", weights_only=True))
     agent.eval()
 
     rows = []
