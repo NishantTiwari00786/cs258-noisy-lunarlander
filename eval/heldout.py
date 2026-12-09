@@ -1,7 +1,8 @@
-"""Held-out evaluation for A / B / C models (single-observation agents, not the D student).
+"""Held-out evaluation for A / B / C / D models.
 
 Score = mean return on seeds 1000-1099, one episode per seed, argmax action every step.
 Landed = return >= 200. Crashed = final reward exactly -100.
+A, B, and C read one observation. D reads the last 8 noisy observations and the last 8 actions.
 The env is built with the same make_env used in training, so the wrapping matches the model.
 
 Usage:  python -m eval.heldout models/C_*.pt
@@ -17,7 +18,10 @@ import torch
 import config
 from agents.ppo import Agent, make_env
 
-MODE = {"A": "true", "B": "noisy", "C": "ekf", "A-asym": "true", "B-asym": "noisy", "C-asym": "ekf"}
+MODE = {
+    "A": "true", "B": "noisy", "C": "ekf", "D": "noisy",
+    "A-asym": "true", "B-asym": "noisy", "C-asym": "ekf",
+}
 
 
 def parse(path):
@@ -26,27 +30,50 @@ def parse(path):
     return agent, noise, int(seed)
 
 
-def evaluate(path, episodes=100, seed0=1000):
-    agent_name, noise, seed = parse(path)
-    obs_mode = MODE[agent_name]
-    env = make_env(config.ENV_ID, 0, False, "eval", obs_mode, noise)()
-
+def _load_pilot(path, env, agent_name):
+    state = torch.load(path, map_location="cpu", weights_only=True)
+    if agent_name == "D":
+        from agents.distill import Student
+        student = Student()
+        student.load_state_dict(state)
+        student.eval()
+        return student
     spaces = types.SimpleNamespace(single_observation_space=env.observation_space,
                                    single_action_space=env.action_space)
     agent = Agent(spaces)
     # only the actor (the pilot) is evaluated; asym critics read the 8-d true state, so skip critic weights
-    state = torch.load(path, map_location="cpu")
     agent.actor.load_state_dict({k[len("actor."):]: v for k, v in state.items() if k.startswith("actor.")})
     agent.eval()
+    return agent
+
+
+def _action(pilot, obs, hist, agent_name):
+    if agent_name == "D":
+        return pilot.act(hist.vector(), "cpu")
+    with torch.no_grad():
+        return int(pilot.actor(torch.tensor(obs, dtype=torch.float32)).argmax())
+
+
+def evaluate(path, episodes=100, seed0=1000):
+    agent_name, noise, seed = parse(path)
+    obs_mode = MODE[agent_name]
+    env = make_env(config.ENV_ID, 0, False, "eval", obs_mode, noise)()
+    pilot = _load_pilot(path, env, agent_name)
 
     rows = []
     for ep in range(episodes):
         obs, info = env.reset(seed=seed0 + ep)
+        hist = None
+        if agent_name == "D":
+            from agents.distill import History
+            hist = History()
+            hist.push_obs(obs)
         done, total, last_r, fuel, sq_err, n = False, 0.0, 0.0, 0.0, 0.0, 0
         while not done:
-            with torch.no_grad():
-                action = int(agent.actor(torch.tensor(obs, dtype=torch.float32)).argmax())
+            action = _action(pilot, obs, hist, agent_name)
             obs, r, term, trunc, info = env.step(action)
+            if hist is not None:
+                hist.push_action(action)
             total += r
             last_r = r
             fuel += 0.3 if action == 2 else (0.03 if action in (1, 3) else 0.0)  # the game's own fuel cost
@@ -54,6 +81,8 @@ def evaluate(path, episodes=100, seed0=1000):
                 sq_err += np.sum((obs[:2] - info["true_state"][:2]) ** 2)
                 n += 2
             done = term or trunc
+            if hist is not None and not done:
+                hist.push_obs(obs)
         rows.append({
             "agent": agent_name, "noise": noise, "seed": seed, "episode": seed0 + ep,
             "return": round(total, 2), "landed": int(total >= 200), "crashed": int(last_r == -100),
