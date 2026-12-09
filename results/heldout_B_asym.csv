@@ -1,0 +1,17 @@
+noise,seed,kind,path,mean,std,ci_low,ci_high,median,landed,crashed
+none,1,checkpoint,models/B-asym_none_1.pt,-151.64,70.95,-165.55,-137.74,-162.68,0,88
+none,2,checkpoint,models/B-asym_none_2.pt,-163.23,71.0,-177.15,-149.31,-153.89,0,59
+none,3,checkpoint,models/B-asym_none_3.pt,-171.91,57.19,-183.12,-160.7,-168.33,0,49
+low,1,checkpoint,models/B-asym_low_1.pt,-125.33,84.95,-141.99,-108.68,-135.91,1,81
+low,2,checkpoint,models/B-asym_low_2.pt,-145.64,73.44,-160.03,-131.24,-145.48,0,77
+low,3,checkpoint,models/B-asym_low_3.pt,-139.62,78.03,-154.92,-124.33,-149.01,1,54
+med,1,checkpoint,models/B-asym_med_1.pt,-117.57,71.16,-131.52,-103.62,-111.49,0,87
+med,2,checkpoint,models/B-asym_med_2.pt,-94.71,81.24,-110.63,-78.79,-89.42,0,92
+med,3,checkpoint,models/B-asym_med_3.pt,-104.12,75.31,-118.88,-89.36,-91.44,0,94
+high,1,checkpoint,models/B-asym_high_1.pt,-82.28,69.32,-95.87,-68.69,-70.25,0,93
+high,2,checkpoint,models/B-asym_high_2.pt,-92.78,66.3,-105.78,-79.79,-94.1,0,93
+high,3,checkpoint,models/B-asym_high_3.pt,-81.07,73.93,-95.56,-66.58,-86.88,0,94
+low,2,final,runs/LunarLander-v3__ppo_asym__noisy__low__2__1796766561/agent.pt,-152.26,98.3,-171.52,-132.99,-152.23,0,85
+low,3,final,runs/LunarLander-v3__ppo_asym__noisy__low__3__1796766561/agent.pt,-178.89,81.73,-194.91,-162.87,-180.04,0,80
+med,1,final,runs/LunarLander-v3__ppo_asym__noisy__med__1__1796766561/agent.pt,-121.24,72.93,-135.53,-106.94,-112.65,0,93
+high,3,final,runs/LunarLander-v3__ppo_asym__noisy__high__3__1796773780/agent.pt,-116.34,79.91,-132.01,-100.68,-115.04,0,89
